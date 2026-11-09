@@ -1368,20 +1368,23 @@ class GoogleSheetsService:
 
         case_number: 사건번호
         new_count: 이번에 추가된 건수
+
+        반환: 성공 시 기록한 문구 문자열, 실패·행 없음이면 None.
+        주니어: GUI도 같은 문구로 맞추려면 이 반환값을 쓰세요.
         """
         try:
             ws = self._get_case_list_worksheet()
             if ws is None:
-                return
+                return None
             self._throttle_api()
             all_values = ws.get_all_values()
             if len(all_values) < 2:
-                return
+                return None
             headers = all_values[0]
             try:
                 col_case = headers.index("사건번호")
             except ValueError:
-                return
+                return None
             try:
                 col_remark = headers.index("비고")
             except ValueError:
@@ -1399,9 +1402,11 @@ class GoogleSheetsService:
                     self._log(
                         f"📝 메인 시트 비고 갱신: {case_number} -> {remark_text}"
                     )
-                    return
+                    return remark_text
+            return None
         except Exception as e:
             self._log(f"⚠️ 메인 시트 비고 갱신 실패: {e}")
+            return None
 
     def _get_case_list_worksheet(self):
         """

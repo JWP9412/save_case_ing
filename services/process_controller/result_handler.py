@@ -404,7 +404,17 @@ class ResultHandlerMixin:
         else:
             self.app.history_manager.update_last_entry(case_number, new_data[-1])
             remark_count = len(result_data) if reset_mode and isinstance(result_data, list) else row_count
-            self.app.google_sheets_service.update_main_remark(case_number, remark_count)
+            # 시트 비고 기록 후 GUI 비고 칸도 같은 문구로 맞춤 (F5 없이도 보이게)
+            remark_text = self.app.google_sheets_service.update_main_remark(
+                case_number, remark_count
+            )
+            if remark_text and hasattr(self.app, "update_case_remark_display"):
+                try:
+                    self.app.update_case_remark_display(
+                        case_number, remark_text, original_index=original_index
+                    )
+                except Exception as e:
+                    self.app.log_message(f"⚠️ GUI 비고 동기화 생략: {e}")
             status_label = f"재수집 완료 (+{row_count}건)" if reset_mode else f"완료 (+{row_count}건)"
             self.app.update_case_status(original_index, status_label, "#3498DB", "✅")
         history = self.app.load_update_history()

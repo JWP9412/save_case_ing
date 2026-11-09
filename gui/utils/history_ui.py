@@ -102,3 +102,60 @@ def update_case_timestamp(
 
     except Exception as e:
         app.log_message(f"⚠️ 업데이트 기록 실패: {e}")
+
+
+def update_case_remark_display(app, case_number, remark_text, original_index=None):
+    """
+    메인 시트 비고를 쓴 뒤, 메모리 case_list와 GUI 비고 칸을 같은 문구로 맞춥니다.
+
+    주니어:
+    - case_info_text_widgets[idx] = [법원/사건번호, 피고/사건명, 비고] 순서
+    - Text는 DISABLED라서 잠깐 NORMAL로 바꾼 뒤 내용을 갈아끼웁니다.
+    - UI 스레드에서만 위젯을 만지도록 root.after(0, ...) 사용
+    """
+    if not remark_text:
+        return
+
+    # 1) 메모리 반영 (워커 스레드에서도 가능 — 단순 dict 쓰기)
+    case_list = getattr(app, "case_list", None) or []
+    target_idx = original_index
+    if target_idx is None or not (0 <= target_idx < len(case_list)):
+        target_idx = None
+        for i, c in enumerate(case_list):
+            if str(c.get("사건번호", "") or "").strip() == str(case_number).strip():
+                target_idx = i
+                break
+    if target_idx is not None and 0 <= target_idx < len(case_list):
+        try:
+            case_list[target_idx]["비고"] = remark_text
+        except Exception:
+            pass
+
+    idx_for_ui = target_idx if target_idx is not None else original_index
+    if idx_for_ui is None:
+        return
+
+    def _apply():
+        widgets = getattr(app, "case_info_text_widgets", None) or {}
+        trio = widgets.get(idx_for_ui)
+        # [0]=법원/사건번호, [1]=피고/사건명, [2]=비고
+        if not trio or len(trio) < 3:
+            return
+        tb = trio[2]
+        try:
+            tb.configure(state="normal")
+            tb.delete("1.0", "end")
+            tb.insert("1.0", remark_text)
+            try:
+                tb.tag_configure("left", justify="left")
+                tb.tag_add("left", "1.0", "end")
+            except Exception:
+                pass
+            tb.configure(state="disabled")
+        except Exception:
+            pass
+
+    try:
+        app.root.after(0, _apply)
+    except Exception:
+        pass

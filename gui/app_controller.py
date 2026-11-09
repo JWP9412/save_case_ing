@@ -727,6 +727,12 @@ class AppController:
             hearing_events=hearing_events,
         )
 
+    def update_case_remark_display(self, case_number, remark_text, original_index=None):
+        """신규 반영 후 비고 칸(메모리+GUI) 동기화. Delegated to history_ui."""
+        history_ui_module.update_case_remark_display(
+            self, case_number, remark_text, original_index=original_index
+        )
+
     def get_days_since_update(self, case):
         """Return days since last update. Delegated to update_history_service."""
         history = self.load_update_history()
