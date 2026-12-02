@@ -2,8 +2,10 @@ import os
 import sys
 import time
 import threading
+import traceback
 import queue
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 
 import config
 
@@ -20,6 +22,7 @@ from services.update_history import HistoryManager as UpdateHistoryManager
 from services import update_history as update_history_service
 from services.process_controller import ProcessController
 from services import email_manager as email_manager_module
+from services import auto_run_monitor as auto_run_monitor_module
 
 
 class MockApp:
@@ -183,15 +186,13 @@ class MockApp:
         pass
 
 
-def run_auto_batch():
+def _run_auto_batch_impl(app, run_id, progress):
     """
-    작업 스케줄러 등을 통해 자동 실행될 때 호출되는 메인 함수.
-    GUI 없이 스마트 스킵(CLICK)을 이용해 백그라운드에서 전체 사건을 조회하고 알림 메일을 발송합니다.
+    실제 자동조회 본문.
+    반환: (상태, 메시지, total_cases)
+      상태: "완료" | "실패"
+    progress: results 딕셔너리(공유). 실패 메일에 진행 현황을 넣기 위해 같은 객체를 갱신합니다.
     """
-    print("=== 일괄 처리 자동 실행 모드(CLI) 시작 ===")
-    app = MockApp()
-    app.log_message("🚀 백그라운드 자동 실행 초기화 완료")
-    
     # 1. 사건 목록 가져오기 (+ GUI와 동일하게 숨긴 사건 제외)
     # 주니어: 숨김은 data/hidden_cases.json 에만 있습니다. 시트에서 지우지 않습니다.
     # CLI가 필터를 빼먹으면 숨긴 사건도 조회·캡차·메일에 올라갑니다.
@@ -199,10 +200,14 @@ def run_auto_batch():
         cases = app.google_sheets_service.load_case_list()
         if not cases:
             app.log_message("📭 구글 시트에 처리할 사건이 없습니다.")
-            return
+            return (auto_run_monitor_module.STATUS_DONE, "조회할 사건 없음", 0)
     except Exception as e:
         app.log_message(f"❌ 사건 목록 로드 실패: {e}")
-        return
+        return (
+            auto_run_monitor_module.STATUS_FAIL,
+            f"사건 목록 로드 실패: {e}",
+            0,
+        )
 
     try:
         from gui.utils.google_sheet_ui import (
@@ -236,10 +241,11 @@ def run_auto_batch():
             "📭 숨긴 사건을 제외하니 조회할 사건이 없습니다. "
             "(사건목록 관리에서 숨김 해제 후 다시 실행하세요)"
         )
-        return
+        return (auto_run_monitor_module.STATUS_DONE, "조회할 사건 없음", 0)
 
+    total_cases = len(cases)
     app.case_list = list(cases)
-    app.log_message(f"📋 총 {len(cases)}개의 사건을 로드했습니다. 스마트 스킵 조회를 시작합니다.")
+    app.log_message(f"📋 총 {total_cases}개의 사건을 로드했습니다. 스마트 스킵 조회를 시작합니다.")
 
     # GUI와 동일 Chrome 프로필(쿠키) 경로 — Node CASEING_COOKIE_DIR 과 같아야 함
     cookie_rel = getattr(config, "COOKIE_DATA_DIR", "cookie_data_for_save")
@@ -273,7 +279,8 @@ def run_auto_batch():
     max_workers = getattr(config, "MAX_PARALLEL_INSTANCES", 3)
     
     # 처리 완료 여부: 건수 + 메일 하단용 결과 맵 (스레드 안전)
-    results = {"success": 0, "no_update": 0, "result_changed": 0, "captcha": 0, "fail": 0}
+    # progress 는 호출자가 넘긴 공유 dict — 실패/취소 메일에 그대로 씁니다.
+    results = progress
     run_results_map = {}
     results_lock = threading.Lock()
 
@@ -385,31 +392,238 @@ def run_auto_batch():
     recipient = (getattr(config, "NOTIFICATION_EMAIL_ADDRESS", "") or "").strip()
     if not recipient:
         app.log_message("⚠️ 설정된 수신 메일 주소가 없습니다. 이메일을 발송할 수 없습니다.")
+        # 조회 자체는 끝났으므로 완료로 본다. 메일 미발송은 별도 경고.
+        return (
+            auto_run_monitor_module.STATUS_DONE,
+            "조회 완료(수신 메일 주소 없음)",
+            total_cases,
+        )
     elif not parts:
         app.log_message("📭 조회 결과가 없어 이메일을 발송하지 않습니다.")
+        return (
+            auto_run_monitor_module.STATUS_DONE,
+            "조회 완료(발송할 결과 없음)",
+            total_cases,
+        )
     else:
+        # 실패·캡차가 있으면 제목 앞에 [일부 실패 N건]을 붙여 받은편지함에서 바로 보이게 합니다.
+        mail_subject = auto_run_monitor_module.partial_fail_subject(
+            results.get("fail", 0),
+            results.get("captcha", 0),
+        )
         try:
-            ok = app.google_sheets_service.append_notification_mails(parts, recipient)
+            ok = app.google_sheets_service.append_notification_mails(
+                parts, recipient, subject=mail_subject
+            )
             if ok:
                 email_manager_module.clear_unsent_emails_and_update_last_sent()
                 app.log_message(f"알림메일 분할 발송: {len(parts)}통 시트 기록")
-                webapp_url = (getattr(config, "NOTIFICATION_GAS_WEBAPP_URL", "") or "").strip()
-                if webapp_url:
-                    try:
-                        import urllib.request
-                        req = urllib.request.Request(webapp_url, method="POST", data=b"")
-                        with urllib.request.urlopen(req, timeout=15) as _:
-                            app.log_message("✅ GAS 웹 앱을 통해 이메일 즉시 발송을 요청했습니다.")
-                    except Exception as e:
-                        app.log_message(f"⚠️ GAS 웹 앱 호출 실패 (트리거로 발송될 예정): {e}")
-                else:
-                    app.log_message("✅ 알림메일 시트에 기록되었습니다. (즉시 발송 URL 없음, 트리거 대기)")
+                auto_run_monitor_module.request_gas_immediate_send(
+                    log_fn=app.log_message
+                )
+                return (
+                    auto_run_monitor_module.STATUS_DONE,
+                    "조회 완료 및 알림메일 기록",
+                    total_cases,
+                )
             else:
                 app.log_message("❌ 구글 시트 알림메일 기록에 실패했습니다.")
+                return (
+                    auto_run_monitor_module.STATUS_FAIL,
+                    "알림메일 시트 기록 실패",
+                    total_cases,
+                )
         except Exception as e:
             app.log_message(f"❌ 이메일 발송 처리 중 예외 발생: {e}")
+            return (
+                auto_run_monitor_module.STATUS_FAIL,
+                f"알림메일 시트 기록 실패: {e}",
+                total_cases,
+            )
+
+
+def _install_console_close_handler(ctx):
+    """
+    Windows: 콘솔 창 X / 로그오프 / PC 종료 시 취소 기록을 남깁니다.
+
+    주니어: 윈도우는 이 핸들러에 약 5초만 줍니다. 5초 안에 시트·메일을
+    못 남겨도, GAS 감시(checkAutoRunWatchdog, 08:35 이후)가 뒤를 받칩니다.
+    CTRL_C_EVENT 는 KeyboardInterrupt 쪽이 처리하므로 False 를 돌려
+    기본 동작에 맡깁니다.
+    """
+    if os.name != "nt":
+        return None
+
+    try:
+        import ctypes
+        from ctypes import wintypes
+    except Exception:
+        return None
+
+    CTRL_C_EVENT = 0
+    CTRL_CLOSE_EVENT = 2
+    CTRL_LOGOFF_EVENT = 5
+    CTRL_SHUTDOWN_EVENT = 6
+
+    HandlerRoutine = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+
+    def _handler(ctrl_type):
+        # Ctrl+C → KeyboardInterrupt 경로에 맡김
+        if ctrl_type == CTRL_C_EVENT:
+            return False
+        if ctrl_type == CTRL_CLOSE_EVENT:
+            reason = "콘솔 창이 닫힘"
+        elif ctrl_type == CTRL_LOGOFF_EVENT:
+            reason = "로그오프"
+        elif ctrl_type == CTRL_SHUTDOWN_EVENT:
+            reason = "PC 종료"
+        else:
+            return False
+
+        # 한 번만 기록 (중복 방지)
+        if ctx.get("notified"):
+            return True
+        ctx["notified"] = True
+        ctx["final_status"] = auto_run_monitor_module.STATUS_CANCEL
+        ctx["final_reason"] = reason
+        try:
+            app = ctx.get("app")
+            sheets = getattr(app, "google_sheets_service", None) if app else None
+            log_fn = app.log_message if app and hasattr(app, "log_message") else None
+            auto_run_monitor_module.record_event(
+                sheets,
+                auto_run_monitor_module.STATUS_CANCEL,
+                reason,
+                ctx.get("run_id", ""),
+                log_fn=log_fn,
+            )
+            auto_run_monitor_module.send_failure_mail(
+                sheets,
+                auto_run_monitor_module.KIND_CANCEL,
+                reason,
+                ctx.get("run_id", ""),
+                progress=ctx.get("progress"),
+                total=ctx.get("total", 0),
+                log_fn=log_fn,
+                started_at=ctx.get("started_at"),
+            )
+        except Exception:
+            pass
+        # True = 우리가 처리함. 프로세스가 바로 안 죽게 조금 버팀(시트 기록용).
+        return True
+
+    try:
+        handler = HandlerRoutine(_handler)
+        # 핸들러 객체를 유지해야 GC에 안 사라집니다.
+        ctx["_console_handler_ref"] = handler
+        ok = ctypes.windll.kernel32.SetConsoleCtrlHandler(handler, True)
+        if not ok:
+            return None
+        return handler
+    except Exception:
+        return None
+
+
+def run_auto_batch():
+    """
+    작업 스케줄러 등을 통해 자동 실행될 때 호출되는 메인 함수.
+    GUI 없이 스마트 스킵(CLICK)을 이용해 백그라운드에서 전체 사건을 조회하고 알림 메일을 발송합니다.
+
+    실패·취소 시 '자동조회기록' + '알림메일'에 남겨 GAS가 메일을 보냅니다.
+    """
+    print("=== 일괄 처리 자동 실행 모드(CLI) 시작 ===")
+    run_id = auto_run_monitor_module.make_run_id()
+    started_at = auto_run_monitor_module.format_started_display(run_id)
+    # 공유 진행 현황 — 실패/취소 메일에 그대로 사용
+    progress = {
+        "success": 0,
+        "no_update": 0,
+        "result_changed": 0,
+        "captcha": 0,
+        "fail": 0,
+    }
+    ctx = {
+        "run_id": run_id,
+        "started_at": started_at,
+        "progress": progress,
+        "total": 0,
+        "app": None,
+        "notified": False,
+        "final_status": None,
+        "final_reason": None,
+    }
+    _install_console_close_handler(ctx)
+
+    app = MockApp()
+    ctx["app"] = app
+    app.log_message("🚀 백그라운드 자동 실행 초기화 완료")
+    app.log_message(f"🆔 자동조회 실행ID: {run_id}")
+
+    auto_run_monitor_module.record_event(
+        app.google_sheets_service,
+        auto_run_monitor_module.STATUS_START,
+        "자동조회 시작",
+        run_id,
+        log_fn=app.log_message,
+    )
+
+    final_status = auto_run_monitor_module.STATUS_DONE
+    final_reason = "조회 완료"
+    total_cases = 0
+
+    try:
+        status, reason, total_cases = _run_auto_batch_impl(app, run_id, progress)
+        ctx["total"] = total_cases
+        # 창 닫기 핸들러가 이미 취소로 표시했다면 그 결과를 우선합니다.
+        if ctx.get("notified") and ctx.get("final_status"):
+            final_status = ctx["final_status"]
+            final_reason = ctx.get("final_reason") or "취소됨"
+        else:
+            final_status = status
+            final_reason = reason
+    except KeyboardInterrupt:
+        final_status = auto_run_monitor_module.STATUS_CANCEL
+        final_reason = "Ctrl+C"
+        app.log_message("⏹️ 사용자에 의해 자동조회가 취소되었습니다 (Ctrl+C).")
+    except Exception as e:
+        final_status = auto_run_monitor_module.STATUS_FAIL
+        # 메일/시트에는 한 줄만. 상세는 로그에.
+        final_reason = f"예외: {e}"
+        app.log_message(f"❌ 자동조회 예외: {e}")
+        app.log_message(traceback.format_exc())
+
+    # 창 닫기 핸들러가 이미 기록·메일을 보냈으면 중복하지 않습니다.
+    if not ctx.get("notified"):
+        auto_run_monitor_module.record_event(
+            app.google_sheets_service,
+            final_status,
+            final_reason,
+            run_id,
+            log_fn=app.log_message,
+        )
+        if final_status in (
+            auto_run_monitor_module.STATUS_FAIL,
+            auto_run_monitor_module.STATUS_CANCEL,
+        ):
+            kind = (
+                auto_run_monitor_module.KIND_CANCEL
+                if final_status == auto_run_monitor_module.STATUS_CANCEL
+                else auto_run_monitor_module.KIND_FAIL
+            )
+            auto_run_monitor_module.send_failure_mail(
+                app.google_sheets_service,
+                kind,
+                final_reason,
+                run_id,
+                progress=progress,
+                total=total_cases or ctx.get("total", 0),
+                log_fn=app.log_message,
+                started_at=started_at,
+            )
+        ctx["notified"] = True
 
     print("=== 일괄 처리 자동 실행 모드(CLI) 종료 ===")
+
 
 if __name__ == "__main__":
     run_auto_batch()

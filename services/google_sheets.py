@@ -933,13 +933,15 @@ class GoogleSheetsService:
             [summary_text] if summary_text else [], recipient_email
         )
 
-    def append_notification_mails(self, html_list, recipient_email=""):
+    def append_notification_mails(self, html_list, recipient_email="", subject=None):
         """
         '알림메일' 워크시트에 HTML 본문을 행마다 추가합니다(각 행 = 메일 1통).
         GAS가 '대기' 행을 읽어 발송합니다.
 
         html_list: 메일 본문 HTML 문자열 리스트
         recipient_email: 수신 메일 주소
+        subject: 메일 제목. None이면 기본 제목(case-ing 최신 업데이트 내역 ...).
+                 실패/취소 알림처럼 제목을 바꾸고 싶을 때 넘깁니다.
         반환: True 성공, False 실패.
         """
         if not html_list:
@@ -996,12 +998,17 @@ class GoogleSheetsService:
             current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             recipient = (recipient_email or "").strip()
             total = len(bodies)
+            custom_subject = (subject or "").strip() if subject is not None else ""
             # RAW: 일시 문자열이 Date로 변환되지 않도록 (제목의 GMT 장문 방지)
             for idx, body in enumerate(bodies, start=1):
                 part_label = f" ({idx}/{total})" if total > 1 else ""
-                mail_subject = (
-                    f"case-ing 최신 업데이트 내역{part_label} ({current_time})"
-                )
+                if custom_subject:
+                    # 호출자가 준 제목. 분할이면 "(1/2)"만 뒤에 붙입니다.
+                    mail_subject = f"{custom_subject}{part_label}"
+                else:
+                    mail_subject = (
+                        f"case-ing 최신 업데이트 내역{part_label} ({current_time})"
+                    )
                 self._throttle_api()
                 worksheet.append_row(
                     [current_time, recipient, body, "대기", mail_subject],
@@ -1011,6 +1018,60 @@ class GoogleSheetsService:
             return True
         except Exception as e:
             self._log(f"❌ 알림메일 시트 추가 실패: {e}")
+            return False
+
+    def append_auto_run_log(self, status, message="", run_id=""):
+        """
+        '자동조회기록' 워크시트에 시작/완료/실패/취소 행을 1개 추가합니다.
+
+        주니어: GAS 감시(checkAutoRunWatchdog)가 이 시트를 보고
+        오늘 자동조회가 끝났는지 판정합니다. 시트가 없으면 새로 만듭니다.
+
+        status: "시작" | "완료" | "실패" | "취소"
+        message: 사람이 읽을 설명 (예: "콘솔 창이 닫힘")
+        run_id: 한 번의 실행을 짝짓는 ID (예: 20261202_082901)
+        반환: True 성공, False 실패.
+        """
+        try:
+            sheet_name = getattr(
+                config, "AUTO_RUN_LOG_WORKSHEET_NAME", "자동조회기록"
+            )
+            spreadsheet = self._get_spreadsheet()
+            try:
+                worksheet = spreadsheet.worksheet(sheet_name)
+            except gspread.WorksheetNotFound:
+                worksheet = spreadsheet.add_worksheet(
+                    title=sheet_name, rows=200, cols=10
+                )
+            self._throttle_api()
+            all_values = worksheet.get_all_values()
+            header = ["일시", "상태", "메시지", "실행ID"]
+            if len(all_values) == 0:
+                self._throttle_api()
+                worksheet.append_row(header, value_input_option="RAW")
+            else:
+                row1 = all_values[0] if all_values else []
+                if len(row1) < 4 or str(row1[0]).strip() != "일시":
+                    self._throttle_api()
+                    worksheet.update("A1:D1", [header], value_input_option="RAW")
+
+            current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            self._throttle_api()
+            worksheet.append_row(
+                [
+                    current_time,
+                    str(status or "").strip(),
+                    str(message or "").strip(),
+                    str(run_id or "").strip(),
+                ],
+                value_input_option="RAW",
+            )
+            self._log(
+                f"✅ 자동조회기록 추가: 상태={status}, 실행ID={run_id}"
+            )
+            return True
+        except Exception as e:
+            self._log(f"❌ 자동조회기록 추가 실패: {e}")
             return False
 
     def get_case_worksheet_url(self, case):

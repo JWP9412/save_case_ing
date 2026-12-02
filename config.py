@@ -41,7 +41,7 @@ BASE_DIR = get_base_dir()
 # 앱 표시 정보 (창 제목·헤더용, 버전은 여기서만 수정)
 # ============================================================================
 # 앱 버전 번호 (한 곳만 수정하면 창 제목·부제목에 반영됨)
-APP_VERSION = "5.5.3"
+APP_VERSION = "5.6.0"
 # 창 제목 및 헤더 제목에 쓰는 이름 (제품명: 미어캣싱)
 APP_TITLE = "미어캣싱"
 # 부제목에 쓰는 이름 (버전은 코드에서 f-string으로 붙임)
@@ -298,6 +298,9 @@ THEME_CONFIG_FILE = "data/theme_config.json"
 # 알림메일: 미발송 내역 저장 파일, 구글 시트 워크시트명, 수신 주소(GUI 설정)
 UNSENT_EMAILS_FILE = "data/unsent_emails.json"
 NOTIFICATION_WORKSHEET_NAME = "알림메일"
+# 자동조회(--auto) 시작/완료/실패/취소 이력을 남기는 워크시트.
+# GAS 감시(checkAutoRunWatchdog)가 이 시트를 읽어 "오늘 완료 기록 없음"을 판정합니다.
+AUTO_RUN_LOG_WORKSHEET_NAME = "자동조회기록"
 NOTIFICATION_EMAIL_ADDRESS = ""
 NOTIFICATION_GAS_WEBAPP_URL = ""  # 웹 앱 배포 URL (즉시 발송용, 비어 있으면 호출 안 함)
 

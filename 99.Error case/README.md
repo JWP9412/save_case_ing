@@ -31,6 +31,7 @@ ERROR_YYYYMMDD_짧은영문키워드.md
 
 | 날짜 | 문서 | 한 줄 요약 | 심각도 |
 | --- | --- | --- | --- |
+| 2026-12-02 | [ERROR_20261202_auto_run_killed_no_alert.md](ERROR_20261202_auto_run_killed_no_alert.md) | 자동조회가 08:29에 창 닫힘(0xC000013A)으로 끊겨도 실패 메일 없음 → 조용히 미발송 | 중간 |
 | 2026-09-09 | [ERROR_20260909_worker_idle_false_fail.md](ERROR_20260909_worker_idle_false_fail.md) | 이전 사건 WORKER_IDLE 잔여분을 다음 사건 실패로 오판 → 레인 kill·Chrome 재기동 폭주 | 높음 |
 | 2026-09-09 | [ERROR_20260909_smart_skip_miss.md](ERROR_20260909_smart_skip_miss.md) | 검색 UI 전 스캔·엄격 매칭·about:blank로 스마트 스킵 상시 실패 → 매번 캡차 | 높음 |
 | 2026-09-09 | [ERROR_20260909_jongguk_name_false_positive.md](ERROR_20260909_jongguk_name_false_positive.md) | 진행내용 본문「박종국」·라벨「종국결과」를 종국으로 오탐 (정답은 기본내용 종국결과 칸) | 중간 |

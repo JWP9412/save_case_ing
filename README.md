@@ -1,11 +1,11 @@
 # case-ing (미어캣싱)
 
-대법원 나의 사건 조회 자동화 시스템 (Puppeteer + Python GUI) - **v5.5.3**  
+대법원 나의 사건 조회 자동화 시스템 (Puppeteer + Python GUI) - **v5.6.0**  
 제품 UI 명칭: **미어캣싱** (저장소/폴더명 case-ing 유지)
 
 - 개발자 : 박지원 -
 
-공식 버전 순서: **v5.3.0 → v5.3.1 → v5.3.2 → v5.3.3 → v5.4.0 → v5.5.0 → v5.5.1 → v5.5.2 → v5.5.3**
+공식 버전 순서: **v5.3.0 → v5.3.1 → v5.3.2 → v5.3.3 → v5.4.0 → v5.5.0 → v5.5.1 → v5.5.2 → v5.5.3 → v5.6.0**
 
 ## 원본 출처
 
@@ -27,7 +27,7 @@ case-ing는 case + ~ing의 합성어로 여러 개의 사건 진행현황을 쉽
 ```
 case-ing/
 ├── auto_runner.py               CLI 실행기
-├── config.py                    설정 상수 (APP_VERSION = "5.5.3", APP_TITLE = "미어캣싱")
+├── config.py                    설정 상수 (APP_VERSION = "5.6.0", APP_TITLE = "미어캣싱")
 ├── main.py                      진입점 (GUI 또는 --auto)
 ├── requirements.txt             Python 패키지
 ├── data/                        설정·이력 JSON
@@ -156,18 +156,19 @@ powershell -ExecutionPolicy Bypass -File scripts/build_portable.ps1
 
 ---
 
-## 현재 버전 특징 (v5.5.3)
+## 현재 버전 특징 (v5.6.0)
 
-1. **신규(+N건) 시 GUI 비고 즉시 반영** — 시트 기록 직후 화면 비고·메모리도 맞춤. F5 불필요.
-2. **(유지) 변경없음** — 비고는 그대로, 최근 업데이트만 갱신.
-3. **(유지) 결과 변경만 있는 사건은 맨 뒤** — 최신 업데이트가 있는 사건이 먼저.
-4. **(유지) 결과 변경은 하늘색** — 같은 카드에서 최신 업데이트는 흰색. 경계에 파란색 구분선.
-5. **(유지) 버전 업데이트 확인** — GitHub Release와 태그 중 더 높은 버전을 최신으로 봅니다.
+1. **자동조회 실패/취소 알림** — 예외·Ctrl+C·창 닫기로 끊기면 `[자동조회 실패]` / `[자동조회 취소]` 메일을 남깁니다.
+2. **GAS 감시** — 매일 08:35 이후 오늘 완료 기록이 없으면 `[자동조회 미실행]` / `[자동조회 미완료]` 경고.
+3. **`--auto` 안정화** — GUI를 먼저 import하지 않아, 시작 직전 크래시도 `logs/auto_crash_*.log`에 남음.
+4. **(유지) 신규(+N건) GUI 비고 즉시 반영** — 시트 기록 직후 화면 비고·메모리도 맞춤.
+5. **(유지) 결과 변경만 있는 사건은 맨 뒤** — 알림메일 카드 정렬.
 
 ---
 
 ## 개발 히스토리
 
+- **v5.6.0**: 자동조회 실패/취소 알림·GAS 08:35 감시·--auto GUI import 지연
 - **v5.5.3**: 신규(+N건) 조회 후 GUI 비고 즉시 반영
 - **v5.5.2**: 알림메일에서 결과 변경만 있는 사건을 맨 뒤로
 - **v5.5.1**: 알림메일 결과 변경 구역 하늘색·경계 구분선
@@ -190,9 +191,9 @@ powershell -ExecutionPolicy Bypass -File scripts/build_portable.ps1
 - **v4.7.0**: 구글 캘린더·OAuth, 기록 초기화·재수집
 - **v4.6.x ~ v4.0.0**: 목록 캐시·관리 UI, 아키텍처, CLI, 알림메일 등
 
-상세 변경 이력: [00.CHANGELOG/CHANGELOG_v5.5.3.md](00.CHANGELOG/CHANGELOG_v5.5.3.md)  
-버전별 README: [00.README/README_v5.5.3.md](00.README/README_v5.5.3.md)  
-구조: [00.PROJECT_STRUCTURE/PROJECT_STRUCTURE_v5.5.3.md](00.PROJECT_STRUCTURE/PROJECT_STRUCTURE_v5.5.3.md)
+상세 변경 이력: [00.CHANGELOG/CHANGELOG_v5.6.0.md](00.CHANGELOG/CHANGELOG_v5.6.0.md)  
+버전별 README: [00.README/README_v5.6.0.md](00.README/README_v5.6.0.md)  
+구조: [00.PROJECT_STRUCTURE/PROJECT_STRUCTURE_v5.6.0.md](00.PROJECT_STRUCTURE/PROJECT_STRUCTURE_v5.6.0.md)
 
 ---
 
